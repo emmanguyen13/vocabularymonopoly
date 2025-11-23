@@ -1,0 +1,459 @@
+import React, { useState, useEffect } from 'react';
+import { Dice5, User, GraduationCap, AlertCircle, Coins, Trophy, RotateCcw, BookOpen, Brain, Briefcase, Globe, HeartPulse } from 'lucide-react';
+
+// --- GAME DATA & CONFIGURATION ---
+
+const QUESTIONS = [
+  {
+    topic: 'Environment',
+    type: 'synonym',
+    question: "Select the best synonym for 'Detrimental'.",
+    options: ['Beneficial', 'Harmful', 'Neutral', 'Complex'],
+    correct: 'Harmful'
+  },
+  {
+    topic: 'Education',
+    type: 'collocation',
+    question: "Complete the phrase: 'Rote ______'.",
+    options: ['Learning', 'Studying', 'Knowledge', 'Skills'],
+    correct: 'Learning'
+  },
+  {
+    topic: 'Technology',
+    type: 'definition',
+    question: "What does 'Obsolete' mean?",
+    options: ['Brand new', 'No longer used', 'High tech', 'Expensive'],
+    correct: 'No longer used'
+  },
+  {
+    topic: 'Work',
+    type: 'synonym',
+    question: "A synonym for 'Employee' used in formal writing.",
+    options: ['Worker', 'Staff member', 'Personnel', 'Boss'],
+    correct: 'Personnel'
+  },
+  {
+    topic: 'Health',
+    type: 'gap-fill',
+    question: "A ________ lifestyle can lead to health problems.",
+    options: ['Sedentary', 'Active', 'Mobile', 'Vigorous'],
+    correct: 'Sedentary'
+  },
+  {
+    topic: 'Globalization',
+    type: 'antonym',
+    question: "Antonym for 'Mitigate'.",
+    options: ['Alleviate', 'Worsen', 'Reduce', 'Ignore'],
+    correct: 'Worsen'
+  },
+  {
+    topic: 'Crime',
+    type: 'collocation',
+    question: "To ________ a crime.",
+    options: ['Make', 'Do', 'Commit', 'Perform'],
+    correct: 'Commit'
+  }
+];
+
+// Board configuration: 20 squares (5x5 grid perimeter)
+// Types: corner, property, chance, tax
+const BOARD_LAYOUT = [
+  { id: 0, name: "START", type: "start", color: "bg-green-200", icon: <RotateCcw size={16} /> },
+  { id: 1, name: "Education", type: "property", color: "bg-blue-200", cost: 60, icon: <GraduationCap size={16}/> },
+  { id: 2, name: "Vocab Quiz", type: "chance", color: "bg-purple-200", icon: <AlertCircle size={16}/> },
+  { id: 3, name: "Technology", type: "property", color: "bg-blue-200", cost: 60, icon: <Brain size={16}/> },
+  { id: 4, name: "Work", type: "property", color: "bg-blue-200", cost: 80, icon: <Briefcase size={16}/> },
+  { id: 5, name: "EXAM ROOM", type: "corner", color: "bg-gray-300", icon: <AlertCircle size={16}/> }, // Jail equivalent
+  { id: 6, name: "Health", type: "property", color: "bg-pink-200", cost: 100, icon: <HeartPulse size={16}/> },
+  { id: 7, name: "Course Fee", type: "tax", color: "bg-red-100", cost: 50, icon: <Coins size={16}/> },
+  { id: 8, name: "Environment", type: "property", color: "bg-pink-200", cost: 100, icon: <Globe size={16}/> },
+  { id: 9, name: "Society", type: "property", color: "bg-pink-200", cost: 120, icon: <User size={16}/> },
+  { id: 10, name: "FREE STUDY", type: "corner", color: "bg-orange-200", icon: <BookOpen size={16}/> }, // Free parking
+  { id: 11, name: "Arts", type: "property", color: "bg-yellow-200", cost: 140, icon: <Trophy size={16}/> },
+  { id: 12, name: "Examiner", type: "chance", color: "bg-purple-200", icon: <User size={16}/> },
+  { id: 13, name: "Media", type: "property", color: "bg-yellow-200", cost: 140, icon: <Trophy size={16}/> },
+  { id: 14, name: "Crime", type: "property", color: "bg-yellow-200", cost: 160, icon: <Trophy size={16}/> },
+  { id: 15, name: "GO TO EXAM", type: "corner", color: "bg-gray-300", icon: <AlertCircle size={16}/> }, // Go to Jail
+  { id: 16, name: "Urban", type: "property", color: "bg-green-200", cost: 180, icon: <Briefcase size={16}/> },
+  { id: 17, name: "Review", type: "chance", color: "bg-purple-200", icon: <AlertCircle size={16}/> },
+  { id: 18, name: "Travel", type: "property", color: "bg-green-200", cost: 180, icon: <Globe size={16}/> },
+  { id: 19, name: "Space", type: "property", color: "bg-green-200", cost: 200, icon: <Brain size={16}/> },
+];
+
+export default function IELTSPoly() {
+  // Game State
+  const [players, setPlayers] = useState([
+    { id: 1, name: "Student A", color: "bg-red-500", position: 0, money: 500, properties: [], isJailed: false },
+    { id: 2, name: "Student B", color: "bg-blue-500", position: 0, money: 500, properties: [], isJailed: false }
+  ]);
+  const [currentPlayerIdx, setCurrentPlayerIdx] = useState(0);
+  const [diceRoll, setDiceRoll] = useState(null);
+  const [gameLog, setGameLog] = useState(["Welcome to IELTS Poly! Roll to start."]);
+  const [activeModal, setActiveModal] = useState(null); // 'question', 'info', 'buy'
+  const [currentQuestion, setCurrentQuestion] = useState(null);
+  const [pendingMove, setPendingMove] = useState(null); // Used to handle property buying logic
+
+  const currentPlayer = players[currentPlayerIdx];
+
+  // --- LOGIC HELPERS ---
+
+  const addLog = (msg) => {
+    setGameLog(prev => [msg, ...prev].slice(0, 5));
+  };
+
+  const nextTurn = () => {
+    setCurrentPlayerIdx((prev) => (prev + 1) % players.length);
+    setDiceRoll(null);
+    setActiveModal(null);
+    setPendingMove(null);
+  };
+
+  const rollDice = () => {
+    if (diceRoll !== null) return; // Prevent double roll
+
+    const roll = Math.floor(Math.random() * 6) + 1;
+    setDiceRoll(roll);
+    addLog(`${currentPlayer.name} rolled a ${roll}!`);
+
+    // Handle Jail
+    if (currentPlayer.isJailed) {
+      if (roll === 6) {
+        addLog(`${currentPlayer.name} rolled a 6 and escaped the Exam Room!`);
+        updatePlayer(currentPlayerIdx, { isJailed: false });
+        movePlayer(roll);
+      } else {
+        addLog(`${currentPlayer.name} is stuck in the Exam Room.`);
+        setTimeout(nextTurn, 1500);
+      }
+    } else {
+      movePlayer(roll);
+    }
+  };
+
+  const movePlayer = (steps) => {
+    let newPos = currentPlayer.position + steps;
+    let passedGo = false;
+
+    if (newPos >= BOARD_LAYOUT.length) {
+      newPos = newPos % BOARD_LAYOUT.length;
+      passedGo = true;
+    }
+
+    // Update position
+    updatePlayer(currentPlayerIdx, { position: newPos, money: currentPlayer.money + (passedGo ? 100 : 0) });
+    if (passedGo) addLog(`${currentPlayer.name} passed Start. Collect 100 points!`);
+
+    setTimeout(() => handleLanding(newPos), 500);
+  };
+
+  const handleLanding = (pos) => {
+    const square = BOARD_LAYOUT[pos];
+    addLog(`${currentPlayer.name} landed on ${square.name}`);
+
+    if (square.type === 'corner') {
+      if (square.id === 15) { // Go to Jail
+        addLog("Caught cheating! Go to Exam Room!");
+        updatePlayer(currentPlayerIdx, { position: 5, isJailed: true });
+      }
+      setTimeout(nextTurn, 1000);
+      return;
+    }
+
+    if (square.type === 'tax') {
+      addLog(`Pay Course Fees: -${square.cost}`);
+      updatePlayer(currentPlayerIdx, { money: currentPlayer.money - square.cost });
+      setTimeout(nextTurn, 1000);
+      return;
+    }
+
+    if (square.type === 'chance') {
+      // Pick random question, if correct get bonus
+      const q = QUESTIONS[Math.floor(Math.random() * QUESTIONS.length)];
+      setCurrentQuestion({ ...q, bonus: 50 });
+      setActiveModal('chance');
+      return;
+    }
+
+    if (square.type === 'property') {
+      // Check ownership
+      const owner = players.find(p => p.properties.includes(square.id));
+      
+      if (owner) {
+        if (owner.id === currentPlayer.id) {
+          addLog("You own this topic.");
+          setTimeout(nextTurn, 1000);
+        } else {
+          // Pay rent
+          const rent = Math.floor(square.cost * 0.5);
+          addLog(`Owned by ${owner.name}. Pay rent: ${rent}`);
+          updatePlayer(currentPlayerIdx, { money: currentPlayer.money - rent });
+          updatePlayer(players.indexOf(owner), { money: owner.money + rent });
+          setTimeout(nextTurn, 1500);
+        }
+      } else {
+        // Offer to buy
+        if (currentPlayer.money >= square.cost) {
+          setPendingMove(square);
+          setActiveModal('buy');
+        } else {
+          addLog("Not enough points to master this topic.");
+          setTimeout(nextTurn, 1000);
+        }
+      }
+    }
+  };
+
+  const updatePlayer = (idx, updates) => {
+    setPlayers(prev => {
+      const newPlayers = [...prev];
+      newPlayers[idx] = { ...newPlayers[idx], ...updates };
+      return newPlayers;
+    });
+  };
+
+  const handleBuy = () => {
+    // Generate question to prove mastery
+    const q = QUESTIONS[Math.floor(Math.random() * QUESTIONS.length)];
+    setCurrentQuestion(q);
+    setActiveModal('question');
+  };
+
+  const handleAnswer = (answer) => {
+    if (answer === currentQuestion.correct) {
+      if (activeModal === 'chance') {
+        addLog("Correct! Bonus 50 points.");
+        updatePlayer(currentPlayerIdx, { money: currentPlayer.money + 50 });
+      } else {
+        addLog(`Correct! ${pendingMove.name} Mastered.`);
+        updatePlayer(currentPlayerIdx, { 
+          money: currentPlayer.money - pendingMove.cost,
+          properties: [...currentPlayer.properties, pendingMove.id]
+        });
+      }
+    } else {
+      addLog("Incorrect answer.");
+    }
+    setTimeout(nextTurn, 1000);
+  };
+
+  // --- RENDER HELPERS ---
+
+  // Generate grid cells based on index to form a loop
+  // Top Row: 0-5, Right Col: 6-9, Bottom Row: 10-15 (reversed), Left Col: 16-19 (reversed)
+  // This is a simplified visual representation for the web
+  
+  const renderSquare = (sq) => {
+    const owner = players.find(p => p.properties.includes(sq.id));
+    const playersHere = players.filter(p => p.position === sq.id);
+
+    return (
+      <div key={sq.id} className={`relative flex flex-col items-center justify-center border border-gray-300 p-2 text-xs text-center h-24 w-full ${sq.color} ${owner ? 'ring-4 ring-offset-1 ring-' + owner.color.split('-')[1] + '-500' : ''}`}>
+        <div className="font-bold mb-1">{sq.name}</div>
+        {sq.cost && <div className="text-gray-600 mb-1">{sq.cost} pts</div>}
+        <div className="mb-2 text-gray-700">{sq.icon}</div>
+        
+        {/* Players on this square */}
+        <div className="flex space-x-1 absolute bottom-1">
+          {playersHere.map(p => (
+            <div key={p.id} className={`w-4 h-4 rounded-full border-2 border-white shadow-sm ${p.color}`} title={p.name}></div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 font-sans text-slate-800">
+      <div className="max-w-4xl mx-auto bg-white rounded-xl shadow-xl overflow-hidden">
+        
+        {/* Header */}
+        <div className="bg-indigo-600 p-4 text-white flex justify-between items-center">
+          <h1 className="text-2xl font-bold flex items-center gap-2"><GraduationCap /> IELTS Poly</h1>
+          <div className="text-sm opacity-80">EdTech Demo Edition</div>
+        </div>
+
+        <div className="flex flex-col md:flex-row">
+          
+          {/* Sidebar / Controls */}
+          <div className="w-full md:w-1/3 p-6 bg-slate-100 border-r border-slate-200 flex flex-col gap-6">
+            
+            {/* Player Stats */}
+            <div className="space-y-4">
+              {players.map((p, idx) => (
+                <div key={p.id} className={`p-4 rounded-lg bg-white shadow-sm border-l-4 ${idx === 0 ? 'border-red-500' : 'border-blue-500'} ${currentPlayerIdx === idx ? 'ring-2 ring-indigo-400' : ''}`}>
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="font-bold text-lg">{p.name}</span>
+                    <span className="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-bold">{p.money} pts</span>
+                  </div>
+                  <div className="text-xs text-gray-500">Mastered: {p.properties.length} Topics</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Game Log */}
+            <div className="bg-gray-800 text-green-400 p-3 rounded font-mono text-xs h-32 overflow-y-auto">
+              {/* ... existing code ... */}
+              {gameLog.map((log, i) => <div key={i}>{'>'} {log}</div>)}
+            </div>
+
+            {/* Controls */}
+            <div className="mt-auto">
+              <div className="text-center mb-4 text-sm font-semibold text-gray-500">
+                Current Turn: <span className={currentPlayerIdx === 0 ? "text-red-500" : "text-blue-500"}>{currentPlayer.name}</span>
+              </div>
+              <button 
+                onClick={rollDice}
+                disabled={diceRoll !== null}
+                className={`w-full py-3 rounded-lg font-bold text-lg shadow transition-all ${diceRoll !== null ? 'bg-gray-300 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 text-white'}`}
+              >
+                {diceRoll ? `Rolled: ${diceRoll}` : 'Roll Dice'} <Dice5 className="inline ml-2"/>
+              </button>
+            </div>
+          </div>
+
+          {/* Board Area */}
+          <div className="w-full md:w-2/3 p-4">
+            <div className="grid grid-cols-5 gap-1">
+              {/* Logic to map simple array to visual loop is complex, so we just map the array linearly for this specific layout to keep code readable for edits. 
+                  In a real app, we'd map coordinates. Here we use a CSS Grid with specific ordering.
+              */}
+              {/* Row 1: 0, 1, 2, 3, 4 */}
+              {BOARD_LAYOUT.slice(0, 5).map(renderSquare)}
+              
+              {/* Row 2: 19, empty, empty, empty, 5 */}
+              {renderSquare(BOARD_LAYOUT[19])}
+              <div className="col-span-3 row-span-3 bg-indigo-50 flex items-center justify-center p-8 text-center rounded-lg border-2 border-dashed border-indigo-200">
+                <div className="text-indigo-300 italic">
+                  <h3 className="font-bold text-xl mb-2">IELTS ZONE</h3>
+                  <p>Answer questions correctly to master topics and increase your Band Score!</p>
+                </div>
+              </div>
+              {renderSquare(BOARD_LAYOUT[5])}
+
+              {/* Row 3: 18, empty, empty, empty, 6 */}
+              {renderSquare(BOARD_LAYOUT[18])}
+              {renderSquare(BOARD_LAYOUT[6])}
+
+              {/* Row 4: 17, empty, empty, empty, 7 */}
+              {renderSquare(BOARD_LAYOUT[17])}
+              {renderSquare(BOARD_LAYOUT[7])}
+
+              {/* Row 5: 16, 15, 14, 13, 12, ... wait, order needs to reverse to make a circle */}
+              {/* Visual order for bottom row needs to be 16, 15, 14, 13, 12? No. 
+                  Let's just map the rest of the perimeter manually for the grid.
+                  Indices: 16 (left), 15, 14, 13, 12 (bottom right to left?), 
+                  Actual path is 0->19. 
+                  Top: 0,1,2,3,4. Right: 5,6,7,8. Bottom: 9,10,11,12. Left: 13,14,15,16... wait, the array is 20 items.
+                  Let's fix the grid visually:
+                  Top: 0-4
+                  Right: 5-9
+                  Bottom: 10-14 (reverse order visual)
+                  Left: 15-19 (reverse order visual)
+              */}
+              
+              {/* Actually, let's just stick to the perimeter grid logic above, it's safer.
+                  Top Row: 0, 1, 2, 3, 4 
+              */}
+
+              {/* Fix for visual grid to render the loop:
+                 We already did top row (0-4) and 19 & 5.
+                 We need to finish the sides and bottom.
+              */}
+            </div>
+
+             {/* Redoing the Grid to be distinct for visual clarity */}
+             <div className="grid grid-cols-6 gap-2 mt-4 hidden">
+                {/* Debug View */}
+                {BOARD_LAYOUT.map(b => <div key={b.id}>{b.id}: {b.name}</div>)}
+             </div>
+
+             {/* Correct Visual Grid Representation */}
+             <div className="grid grid-cols-6 gap-1 mt-6" style={{ gridTemplateRows: 'repeat(6, 1fr)' }}>
+                {/* Top Row: 0, 1, 2, 3, 4, 5 */}
+                {renderSquare(BOARD_LAYOUT[0])}
+                {renderSquare(BOARD_LAYOUT[1])}
+                {renderSquare(BOARD_LAYOUT[2])}
+                {renderSquare(BOARD_LAYOUT[3])}
+                {renderSquare(BOARD_LAYOUT[4])}
+                {renderSquare(BOARD_LAYOUT[5])}
+
+                {/* Left Col (19) & Right Col (6) */}
+                {renderSquare(BOARD_LAYOUT[19])}
+                <div className="col-span-4 row-span-4 bg-indigo-50 rounded flex flex-col items-center justify-center text-indigo-800 p-6">
+                    <Brain size={48} className="mb-4 opacity-20"/>
+                    <h2 className="text-xl font-bold">Vocabulary Master</h2>
+                    <p className="text-center text-sm mt-2 text-indigo-600">Land on a topic. Answer the question. Build your lexicon.</p>
+                </div>
+                {renderSquare(BOARD_LAYOUT[6])}
+
+                {/* Left Col (18) & Right Col (7) */}
+                {renderSquare(BOARD_LAYOUT[18])}
+                {renderSquare(BOARD_LAYOUT[7])}
+
+                {/* Left Col (17) & Right Col (8) */}
+                {renderSquare(BOARD_LAYOUT[17])}
+                {renderSquare(BOARD_LAYOUT[8])}
+
+                 {/* Left Col (16) & Right Col (9) */}
+                 {renderSquare(BOARD_LAYOUT[16])}
+                 {renderSquare(BOARD_LAYOUT[9])}
+
+                {/* Bottom Row: 15, 14, 13, 12, 11, 10 */}
+                {renderSquare(BOARD_LAYOUT[15])}
+                {renderSquare(BOARD_LAYOUT[14])}
+                {renderSquare(BOARD_LAYOUT[13])}
+                {renderSquare(BOARD_LAYOUT[12])}
+                {renderSquare(BOARD_LAYOUT[11])}
+                {renderSquare(BOARD_LAYOUT[10])}
+             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* MODAL SYSTEM */}
+      {(activeModal === 'buy' || activeModal === 'chance' || activeModal === 'question') && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 animate-in fade-in zoom-in duration-300">
+            
+            {activeModal === 'buy' && (
+              <div className="text-center">
+                <div className="bg-indigo-100 p-4 rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4">
+                  <Coins className="text-indigo-600" size={32} />
+                </div>
+                <h2 className="text-2xl font-bold mb-2">Master "{pendingMove.name}"?</h2>
+                <p className="text-gray-600 mb-6">Cost: <span className="font-bold text-red-500">{pendingMove.cost} points</span></p>
+                <div className="flex gap-4 justify-center">
+                   <button onClick={handleBuy} className="bg-green-600 text-white px-6 py-3 rounded-lg font-bold hover:bg-green-700">Attempt Question</button>
+                   <button onClick={nextTurn} className="bg-gray-200 text-gray-700 px-6 py-3 rounded-lg font-bold hover:bg-gray-300">Pass</button>
+                </div>
+              </div>
+            )}
+
+            {(activeModal === 'question' || activeModal === 'chance') && currentQuestion && (
+              <div>
+                <div className="flex justify-between items-center mb-4 border-b pb-2">
+                    <span className="uppercase text-xs font-bold text-gray-400 tracking-wider">{currentQuestion.topic} • {currentQuestion.type}</span>
+                    {activeModal === 'chance' && <span className="bg-purple-100 text-purple-700 text-xs px-2 py-1 rounded-full font-bold">BONUS CHANCE</span>}
+                </div>
+                <h3 className="text-xl font-bold mb-6 text-gray-800">{currentQuestion.question}</h3>
+                <div className="grid grid-cols-1 gap-3">
+                  {currentQuestion.options.map((opt, i) => (
+                    <button 
+                      key={i}
+                      onClick={() => handleAnswer(opt)}
+                      className="text-left p-4 rounded-lg border-2 border-gray-100 hover:border-indigo-500 hover:bg-indigo-50 transition-all font-medium"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
